@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>ASCON-Secured Industrial Digital Twin</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+      body {
+        font-family: monospace;
+        background: #121212;
+        color: #00ffcc;
+        padding: 20px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 20px;
+      }
+      .metrics-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 15px;
+        margin-top: 20px;
+      }
+      .card {
+        background: #1e1e1e;
+        padding: 15px;
+        border-radius: 8px;
+        border: 1px solid #333;
+      }
+      .metric {
+        font-size: 1.8em;
+        color: #ffffff;
+        margin: 5px 0;
+      }
+      .badge {
+        padding: 4px 10px;
+        border-radius: 4px;
+        font-weight: bold;
+        background: #333;
+        color: #fff;
+      }
+      .alert-box {
+        display: none;
+        background: #4a0e0e;
+        border: 2px solid #ff4d4d;
+        color: #ffcccc;
+        padding: 15px;
+        border-radius: 8px;
+        margin-bottom: 20px;
+        font-size: 1.1em;
+      }
+      canvas {
+        max-height: 220px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      style="display: flex; justify-content: space-between; align-items: center"
+    >
+      <h2>IIoT Digital Twin — Cryptographic & Freshness Monitor</h2>
+      <div>
+        Active Cipher: <span id="cipherBadge" class="badge">WAITING</span>
+      </div>
+    </div>
+
+    <!-- Live Intrusion Detection Banner -->
+    <div id="alertBanner" class="alert-box">
+      <strong>[SECURITY ALERT — PACKET DROPPED]</strong>
+      <div id="alertDetails" style="margin-top: 5px"></div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3>Machine Temperature (°C)</h3>
+        <div id="tempVal" class="metric">--</div>
+        <canvas id="tempChart"></canvas>
+      </div>
+      <div class="card">
+        <h3>Spindle Vibration (g)</h3>
+        <div id="vibVal" class="metric">--</div>
+        <canvas id="vibChart"></canvas>
+      </div>
+    </div>
+
+    <div class="metrics-grid">
+      <div class="card">
+        <div>Sequence / Wire Size</div>
+        <div class="metric">
+          <span id="seq">0</span> / <span id="wireBytes">0</span> B
+        </div>
+        <small style="color: #888"
+          >Status:
+          <span id="status" style="color: yellow">Connecting...</span></small
+        >
+      </div>
+      <div class="card">
+        <div>Crypto Compute (Enc / Dec)</div>
+        <div class="metric">
+          <span id="encUs">0</span> / <span id="decUs">0</span> µs
+        </div>
+        <small style="color: #888">Edge + Twin AEAD Overhead</small>
+      </div>
+      <div class="card">
+        <div>One-Way Network Delay</div>
+        <div class="metric"><span id="latency">0</span> ms</div>
+        <small style="color: #888">Broker + Wi-Fi Transit</small>
+      </div>
+      <div class="card">
+        <div>Peak Age of Information (AoI)</div>
+        <div class="metric" style="color: #ffcc00">
+          <span id="aoi">0</span> ms
+        </div>
+        <small style="color: #888">Telemetry Freshness Metric</small>
+      </div>
+    </div>
+
+    <script>
+      const ws = new WebSocket("ws://localhost:8080");
+      const statusEl = document.getElementById("status");
+      const cipherBadge = document.getElementById("cipherBadge");
+      const alertBanner = document.getElementById("alertBanner");
+      const alertDetails = document.getElementById("alertDetails");
+
+      const createChart = (ctx, label, color) =>
+        new Chart(ctx, {
+          type: "line",
+          data: {
+            labels: [],
+            datasets: [{ label, data: [], borderColor: color, tension: 0.2 }],
+          },
+          options: {
+            scales: { x: { display: false }, y: { grid: { color: "#333" } } },
+            animation: false,
+          },
+        });
+
+      const tempChart = createChart(
+        document.getElementById("tempChart").getContext("2d"),
+        "Temperature",
+        "#ff4d4d",
+      );
+      const vibChart = createChart(
+        document.getElementById("vibChart").getContext("2d"),
+        "Vibration",
+        "#3399ff",
+      );
+
+      ws.onopen = () => {
+        statusEl.textContent = "CONNECTED";
+        statusEl.style.color = "#00ffcc";
+      };
+      ws.onclose = () => {
+        statusEl.textContent = "DISCONNECTED";
+        statusEl.style.color = "#ff4d4d";
+      };
+
+      ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+
+        // Handle Security Attack Detection Alerts
+        if (data.alert) {
+          alertBanner.style.display = "block";
+          alertDetails.textContent = `Time: ${new Date(data.server_rx_ts).toLocaleTimeString()} | Mode: ${data.mode} | Packet #${data.seq} | Reason: ${data.reason}`;
+          return;
+        }
+
+        // Update Cipher Mode Badge Color
+        cipherBadge.textContent = data.mode;
+        cipherBadge.style.background =
+          data.mode === "ASCON128"
+            ? "#008060"
+            : data.mode === "AES128GCM"
+              ? "#0059b3"
+              : "#666";
+
+        document.getElementById("tempVal").textContent =
+          Number(data.temp).toFixed(2) + " °C";
+        document.getElementById("vibVal").textContent =
+          Number(data.vib).toFixed(3) + " g";
+        document.getElementById("seq").textContent = data.seq;
+        document.getElementById("wireBytes").textContent = data.wire_bytes;
+        document.getElementById("encUs").textContent = data.enc_us;
+        document.getElementById("decUs").textContent = data.dec_us;
+        document.getElementById("latency").textContent = data.one_way_delay_ms;
+        document.getElementById("aoi").textContent = data.aoi_ms;
+
+        const timeLabel = new Date(data.server_rx_ts).toLocaleTimeString();
+        [
+          [tempChart, data.temp],
+          [vibChart, data.vib],
+        ].forEach(([chart, val]) => {
+          if (chart.data.labels.length > 25) {
+            chart.data.labels.shift();
+            chart.data.datasets[0].data.shift();
+          }
+          chart.data.labels.push(timeLabel);
+          chart.data.datasets[0].data.push(val);
+          chart.update();
+        });
+      };
+    </script>
+  </body>
+</html>

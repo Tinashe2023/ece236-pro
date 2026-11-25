@@ -1,0 +1,12 @@
+{
+	"folders": [
+		{
+			"path": "../../../../Arduino"
+		},
+		{
+			"name": "ece236-pro",
+			"path": ".."
+		}
+	],
+	"settings": {}
+}
